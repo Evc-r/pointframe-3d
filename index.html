@@ -1,0 +1,28 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pointframe · 3D Registration</title><link rel="stylesheet" href="style.css">
+<header><strong><svg width="29" height="28" viewBox="0 0 29 28" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 7 13 1 24 7 13 13Z M2 7V19L13 26V13 M13 26 24 19V7"/><path stroke="#0074ee" d="M6 12 17 6 28 12 17 18Z"/></svg>Pointframe</strong><span>3D Registration</span><nav><button id="math">Math lab</button><button id="bench">Benchmarks</button><button id="files">Import / Export</button></nav></header>
+<main><div class="top"><h1>Point cloud registration</h1><div><button id="reset">↺ Reset</button> <button id="step">Step</button> <button id="run" class="primary">▶ Start</button></div></div>
+<div class="layout"><div>
+<section class="viewport">
+<div class="row"><label class="source"><input id="source" checked type="checkbox">Source</label><label class="target"><input id="target" checked type="checkbox">Target</label><label><input type="checkbox" id="original">Original</label><select id="split" aria-label="View"><option>Overlay</option><option>Before / After</option></select><button id="home">Fit view</button></div>
+<canvas id="space" aria-label="Orbit by dragging, pan with shift-drag, zoom with wheel"></canvas>
+<div class="row layers"></div></section>
+<div class="help">Drag to orbit · Shift + drag to pan · Scroll to zoom <span id="counts"></span></div>
+<div class="stats" id="stats"></div>
+<section class="graph"><h2>Registration error <small>RMSE · m</small></h2><canvas id="chart"></canvas></section>
+</div>
+<aside><h2>Registration</h2><select id="method" aria-label="Registration method"></select>
+<div id="settings"></div><h2>Point clouds</h2><select id="shape" aria-label="Geometry"><option>Aircraft</option><option>Ellipsoid</option><option>Box</option><option>Torus</option></select>
+<div id="data"></div><div class="row"><h2>Pose</h2><select id="edit" aria-label="Edit pose"><option>Source</option><option>Target</option></select></div>
+<div id="pose"></div><button id="defaults">Restore demo</button></aside></div>
+<p id="notice" role="status"></p>
+<section id="lab"><h2>Math lab</h2><div id="readout"></div></section>
+<section id="comparison"><div class="row"><h2>Benchmarks</h2><button class="primary" id="test">Run 20 trials</button><select id="scenario" aria-label="Stress trial"></select></div>
+<p>Each trial changes one setting from your current configuration. Click a method to isolate its curve. Hover the chart for values.</p>
+<div id="results"></div><canvas id="compare"></canvas></section></main>
+<dialog><form method="dialog"><button style="float:right">Close ×</button></form><h2>Cloud files</h2><p>ASCII PLY, PCD, XYZ, OBJ or STL vertices, in metres. Loading a target alone generates its transformed source.</p>
+<label>Target <input type="file" id="inQ"></label><br><br><label>Source <input type="file" id="inP"></label><p id="loaded"></p>
+<label><input type="checkbox" id="paired"> Imported rows correspond in order</label>
+<p>Imported source coordinates receive the selected perturbations. Source pose starts at zero on import. Increase density to retain more vertices.</p>
+<select id="which"><option>Registered</option><option>Original</option><option>Target</option></select> <select id="format"><option>ply</option><option>pcd</option><option>xyz</option></select> <button id="save" class="primary">Export</button></dialog>
+<script src="math.js"></script><script src="registration.js"></script><script src="files.js"></script><script src="benchmark.js"></script><script src="view.js"></script><script src="app.js"></script></html>
