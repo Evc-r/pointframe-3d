@@ -1,0 +1,39 @@
+{
+  "o": {
+    "count": 1200,
+    "shape": "Aircraft",
+    "angles": [
+      6,
+      -5,
+      10
+    ],
+    "offset": [
+      0.12,
+      -0.08,
+      0.06
+    ],
+    "noise": 0.003,
+    "outliers": 2,
+    "overlap": 95,
+    "gate": 0.4,
+    "max": 60,
+    "tol": 1e-06,
+    "method": 1,
+    "targetAngles": [
+      0,
+      0,
+      0
+    ],
+    "targetOffset": [
+      0,
+      0,
+      0
+    ]
+  },
+  "names": [
+    "Known pairs \u00c2\u00b7 SVD",
+    "Point-to-point ICP",
+    "Point-to-plane ICP",
+    "Robust ICP"
+  ]
+}

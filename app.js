@@ -1,7 +1,8 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const {mean,apply,fit,covariance,eigen,rotation,compose,identity,add,sub,mv,inverse}=LA;
-const defaults=()=>({count:1200,shape:'Aircraft',angles:[6,-5,10],offset:[.12,-.08,.06],noise:.003,outliers:2,overlap:95,gate:.4,max:60,tol:1e-6,method:1,targetAngles:[0,0,0],targetOffset:[0,0,0]});
+const Cloud=config,scenarios=['Current','Noise 0.04','Outliers 30%','Overlap 55%','Rotation 40°'];
+let busy=false,revision=0,frameNeeded=false,loading=false;
+const defaults=()=>structuredClone(config.o);
 let o=defaults(),imports={},D,s,initial,playing=false,dirty=true,worker,rows=[],selected=-1;
 const options=A=>A.map(x=>'<option>'+x+'</option>').join('');
 $('method').innerHTML=options(Cloud.names);
@@ -35,15 +36,42 @@ for(const key of ['angles','offset'])['X','Y','Z'].forEach((axis,i)=>{
 });
 const layers={grid:'Grid',matches:'Matches',centers:'Centroids',axes:'Principal axes',normals:'Normals'};
 document.querySelector('.layers').innerHTML=Object.entries(layers).map(([k,v])=>'<label><input type="checkbox" id="'+k+'" '+(k==='grid'?'checked':'')+'>'+v+'</label>').join('');
-function reset(){
- playing=false;s=Cloud.start(D,o);initial=s.pairs;dirty=true;
+
+let sentSource,sentTarget,building=false;
+async function reset(frame=false){
+ loading=true;playing=false;frameNeeded||=frame===true;
+ const version=++revision;
+ await new Promise(requestAnimationFrame);
+ if(version!==revision)return;
+ if(building)return;
+ building=true;
+ try{
+  const changed=sentSource!==imports.source||sentTarget!==imports.target;
+  const data=await request({action:'reset',o,paired:!!imports.paired,...(changed?{imports}:{})});
+  if(version!==revision){sentSource=sentTarget=null;return}
+  sentSource=imports.source;sentTarget=imports.target;
+  D=data.scene;s=data;initial=s.pairs;dirty=true;
+  if(frameNeeded||!View.cam.center)View.fit(D);
+  frameNeeded=false;
+ }finally{
+  building=false;
+  if(version!==revision)reset();else loading=false;
+ }
+}
+async function step(){
+ if(!s||loading||busy)return;
+ const version=revision;
+ busy=true;
+ try{
+  const data=await request({action:'step'});
+  if(version!==revision)return;
+  s=data;if(s.status)playing=false;dirty=true;
+ }finally{busy=false}
 }
 function rebuild(frame=false){
  $('shape').value=o.shape;$('method').selectedIndex=o.method;
  sync.forEach(fn=>fn());
- D=Cloud.scene(Cloud.dataset(o,imports));
- if(frame)View.fit(D);
- reset();stopTrials();
+ reset(frame);stopTrials();
  $('notice').textContent=imports.source?'Independent source loaded. Ground-truth errors unavailable. '+(!imports.paired?'Known-pair SVD requires matching row order.':''):'';
 }
 $('method').onchange=()=>{o.method=$('method').selectedIndex;reset()};
@@ -51,8 +79,8 @@ $('shape').onchange=()=>{o.shape=$('shape').value;clearFiles();rebuild(true)};
 $('edit').onchange=()=>sync.forEach(fn=>fn());
 $('defaults').onclick=()=>{o=defaults();clearFiles();$('edit').selectedIndex=0;rebuild(true)};
 $('reset').onclick=reset;
-$('step').onclick=()=>{playing=false;Cloud.step(D,o,s);dirty=true};
-$('run').onclick=()=>{if(s.status)reset();playing=!playing;dirty=true};
+$('step').onclick=()=>{playing=false;step();dirty=true};
+$('run').onclick=()=>{if(!s)return;if(s.status)reset();playing=!playing;dirty=true};
 $('home').onclick=()=>{View.fit(D);dirty=true};
 for(const key of ['source','target','original','split',...Object.keys(layers)])$(key).onchange=()=>dirty=true;
 const el=$('space'),cam=View.cam;
@@ -72,21 +100,20 @@ const f=x=>Number.isFinite(x)?(Math.abs(x)<.0001&&x!==0?x.toExponential(2):x.toF
 const vec=p=>p.map(f).join('   ');
 const matrix=A=>A.map(r=>r.map(x=>f(Math.abs(x)<1e-12?0:x).padStart(9)).join(' ')).join('\n');
 function math(P){
- const K=s.last||(s.pairs.length>=3?fit(s.pairs.map(h=>h.p),s.pairs.map(h=>h.q)):null);
- const E=eigen(covariance(D.Q).H);
+ const K=s.last||s.proposed,E=D.target;
  const card=(title,value,note)=>'<article><b>'+title+'</b><pre>'+value+'</pre><p>'+note+'</p></article>';
  $('readout').innerHTML='<p>Minimize Σ ‖Rpᵢ + t − qᵢ‖² under RᵀR = I and det R = 1. Matrices H, U, Σ and Vᵀ describe the '+(s.last?'last update':'proposed update')+'. R and t accumulate all steps.</p>'+
- card('Cloud centroids · source / target',vec(mean(P))+'\n'+vec(mean(D.Q)),'Subtract the matched means to separate translation from rotation.')+
+ card('Cloud centroids · source / target',vec(s.axes.center)+'\n'+vec(D.target.center),'Subtract the matched means to separate translation from rotation.')+
  (K?card('Cross-covariance H · rank '+K.rank,matrix(K.H),'H = Σ (pᵢ − p̄)(qᵢ − q̄)ᵀ / n. Each entry measures how two coordinates vary together.')+
  card('U · source directions',matrix(K.U),'Columns are orthonormal directions in source space. H = UΣVᵀ.')+
  card('Σ · singular values',matrix(K.s.map((x,i)=>K.s.map((_,j)=>i===j?x:0))),'Small singular values indicate weak geometric constraints. Rank below two stops the rigid fit.')+
  card('Vᵀ · target directions',matrix(K.vt),'Kabsch maximizes tr(RH) with R = V diag(1,1,det(VUᵀ)) Uᵀ. Reflection correction '+(K.flip?'applied.':'unnecessary.'))+
  card('Matched means · source / target',vec(K.a)+'\n'+vec(K.b),'Kabsch uses t = q̄ − Rp̄. ICP refreshes neighbors after each update.'):'')+
- card('Rotation R · det '+f(LA.det(s.F.R)),matrix(s.F.R),'Columns give the rotated basis. Composition preserves distances.')+
+ card('Rotation R · det '+f(s.det),matrix(s.F.R),'Columns give the rotated basis. Composition preserves distances.')+
  card('Translation t · m',vec(s.F.t),'Maps the rotated original source into the target frame.')+
- card('Homogeneous transform',matrix(LA.homogeneous(s.F)),'Multiply [x y z 1]ᵀ by this matrix. Each new correction multiplies on the left.')+
+ card('Homogeneous transform',matrix(s.homogeneous),'Multiply [x y z 1]ᵀ by this matrix. Each new correction multiplies on the left.')+
  card('Target covariance · eigenpairs',vec(E.values)+'\n'+matrix(E.vectors),'Rows below the eigenvalues are principal directions. Local neighborhoods use the least-variance direction as their normal.')+
- card(Cloud.names[o.method],s.iter+' updates · '+s.pairs.length+' pairs',['Known row pairs give the global least-squares fit for those pairs.','Nearest points approximate hidden correspondences. Each rigid update minimizes their squared Euclidean residual.','SVD above is diagnostic. Solve [(p − p̄) × n, n] δ = n·(q − p) by spectral least squares. Weak modes are frozen. System rank '+(s.planeRank??'—')+'/6.','Keep the nearest 85% within the gate and reject distances over 2.5 times the median before Kabsch.'][o.method]);
+ card(Cloud.names[o.method],s.iter+' updates · '+s.count+' pairs',['Known row pairs give the global least-squares fit for those pairs.','Nearest points approximate hidden correspondences. Each rigid update minimizes their squared Euclidean residual.','SVD above is diagnostic. Solve [(p − p̄) × n, n] δ = n·(q − p) by spectral least squares. Weak modes are frozen. System rank '+(s.planeRank??'—')+'/6.','Keep the nearest 85% within the gate and reject distances over 2.5 times the median before Kabsch.'][o.method]);
 }
 function render(){
  const opt={initial,split:!!$('split').selectedIndex};
@@ -94,14 +121,14 @@ function render(){
  View.draw(el,D,s,opt);
  $('run').textContent=playing?'Ⅱ Pause':s.status?'↻ Replay':'▶ Start';
  $('counts').textContent=D.P.length+' source · '+D.Q.length+' target';
- const err=Cloud.errors(s.F,D.truth);
- $('stats').innerHTML=[['Status',s.status||(playing?'Running':s.iter?'Paused':'Ready')],['Iteration',s.iter+' / '+o.max],['Matches',s.pairs.length],['RMSE · m',f(s.trace.at(-1))],['Rotation Δ · °',f(err[0])],['Translation Δ · m',f(err[1])]].map(([a,b])=>'<span>'+a+'<b>'+b+'</b></span>').join('');
- View.graph($('chart'),[{trace:s.trace,method:0}]);math(D.P.map(p=>apply(s.F,p)));
+ const err=s.errors;
+ $('stats').innerHTML=[['Status',s.status||(playing?'Running':s.iter?'Paused':'Ready')],['Iteration',s.iter+' / '+o.max],['Matches',s.count],['RMSE · m',f(s.trace.at(-1))],['Rotation Δ · °',f(err[0])],['Translation Δ · m',f(err[1])]].map(([a,b])=>'<span>'+a+'<b>'+b+'</b></span>').join('');
+ View.graph($('chart'),[{trace:s.trace,method:0}]);math(s.current);
 }
 let last=0;
 function animate(now){
- if(playing&&now-last>105){Cloud.step(D,o,s);if(s.status)playing=false;dirty=true;last=now}
- if(dirty){render();dirty=false}
+ if(playing&&!loading&&now-last>105){if(!busy)step();dirty=true;last=now}
+ if(dirty&&s){render();dirty=false}
  requestAnimationFrame(animate);
 }
 
@@ -122,7 +149,8 @@ for(const [id,key] of [['inQ','target'],['inP','source']])$(id).onchange=async()
 };
 $('paired').onchange=()=>{imports.paired=$('paired').checked;rebuild()};
 $('save').onclick=()=>{
- const P=[D.P.map(p=>apply(s.F,p)),D.P,D.Q][$('which').selectedIndex],ext=$('format').value;
+ if(!s||loading)return;
+ const P=[s.current,D.P,D.Q][$('which').selectedIndex],ext=$('format').value;
  const a=document.createElement('a');a.download='pointframe-'+$('which').value+'.'+ext;
  a.href=URL.createObjectURL(new Blob([IO.encode(P,ext)],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
 };
@@ -148,26 +176,18 @@ $('test').onclick=()=>{
   rows.push(r);present();$('test').textContent='Stop · '+rows.length+'/20';
   if(rows.length===20){worker?.terminate();worker=null;$('test').textContent='Run again'}
  };
- // file:// can disallow Workers. Yield between individual trials there.
- function local(){
-  const token=worker={terminate(){}};
-  function next(){
+
+ const token=worker={terminate(){}};
+ (async()=>{
+  for(let i=0;i<5;i++)for(let method=0;method<4;method++){
+   const result=await benchmark({action:'trial',i,method,...(method?{}:i?{o}:{o,imports})});
    if(worker!==token)return;
-   const i=Math.floor(rows.length/4),method=rows.length%4,opt={...scenario(o,i),method};
-   receive({i,method,...Cloud.run(Cloud.dataset(opt,imports),opt)});
-   if(rows.length<20)setTimeout(next,15);
+   receive(result);
   }
-  setTimeout(next,10);
- }
- $('test').textContent='Stop · 0/20';
- if(location.protocol==='file:')return local();
- try{
-  worker=new Worker('benchmark.js');worker.onmessage=e=>receive(e.data);
-  worker.onerror=()=>{stopTrials();local()};worker.postMessage({o,imports});
- }catch{local()}
+ })();
 };
 for(const id of ['chart','compare']){
- const graph=x=>View.graph($(id),id==='chart'?[{trace:s.trace,method:0}]:filtered(),x);
+ const graph=x=>s&&View.graph($(id),id==='chart'?[{trace:s.trace,method:0}]:filtered(),x);
  $(id).onpointermove=e=>graph(e.offsetX);$(id).onpointerleave=()=>graph();
 }
 window.onresize=()=>{dirty=true;present()};
