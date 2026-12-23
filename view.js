@@ -1,6 +1,9 @@
 'use strict';
 const View=(()=>{
- const {add,sub,scale,dot,cross,mean,norm,eigen,covariance,apply}=LA;
+const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0), norm=a=>Math.hypot(...a);
+const scale=(a,k)=>a.map(x=>x*k), add=(a,b,k=1)=>a.map((x,i)=>x+k*b[i]), sub=(a,b)=>add(a,b,-1);
+const cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x];
+const mean=P=>scale(P.reduce((a,p)=>add(a,p),[0,0,0]),1/P.length);
  const cam={};
  const colors=['#1175d5','#df6018','#088569','#8b53c0'];
  function surface(el){
@@ -37,18 +40,18 @@ const View=(()=>{
     }
     c.fillStyle='#647688';c.fillText('Grid '+Number(gap.toPrecision(3))+' m',L+15,h-15);
    }
-   const P=before?D.P:D.P.map(p=>apply(s.F,p));
+   const P=before?D.P:s.current;
    if(opt.matches){
     const pairs=before?opt.initial:s.pairs;
     for(let i=0;i<pairs.length;i+=Math.max(1,Math.ceil(pairs.length/150)))line(pairs[i].p,pairs[i].q,'#52678072');
    }
-   if(opt.normals&&opt.target)for(let i=0;i<D.Q.length;i+=Math.ceil(D.Q.length/100))line(D.Q[i],add(D.Q[i],D.normal(i),radius*.1),'#199374');
+   if(opt.normals&&opt.target)for(let i=0;i<D.Q.length;i+=Math.ceil(D.Q.length/100))line(D.Q[i],add(D.Q[i],D.normals[i],radius*.1),'#199374');
    const points=[];
    function cloud(A,color,features=true){
     A.forEach(p=>points.push([...proj(p),color]));
     if(!features)return;
-    const m=mean(A);
-    if(opt.axes)eigen(covariance(A).H).vectors.forEach((v,i)=>line(m,add(m,v,radius*(.7-.14*i)),color,2));
+    const axes=A===D.Q?D.target:A===D.P?D.source:s.axes,m=axes.center;
+    if(opt.axes)axes.vectors.forEach((v,i)=>line(m,add(m,v,radius*(.7-.14*i)),color,2));
     if(opt.centers){
      const [u,v]=proj(m);c.fillStyle=color;c.strokeStyle='white';c.lineWidth=2;
      c.beginPath();c.arc(u,v,6,0,7);c.fill();c.stroke();
