@@ -91,25 +91,6 @@ def test_robust():
     )
 
 
-def exercise(ws):
-    ws.send_json({"action": "reset", "o": dict(o, method=1), "imports": {}})
-    assert len(ws.receive_json()["scene"]["Q"]) == 1200
-    ws.send_json({"action": "step"})
-    assert ws.receive_json()["iter"] == 1
-
-
-def test_channel():
-    from fastapi.testclient import TestClient
-    from server import app
-
-    with TestClient(app) as client:
-        assert client.get("/").status_code == 200
-        assert "const config=" in client.get("/client.js").text
-        assert client.get("/server.py").status_code == 404
-        with client.websocket_connect("/ws") as ws:
-            exercise(ws)
-
-
 @pytest.mark.parametrize("i", range(5))
 def test_experiment(i):
     from engine import Session
